@@ -517,3 +517,23 @@ Jetson Nano 계획 시간, LIMO1 실제 라이다 사양(공개 저장소 값과
   백그라운드 셸에서 띄운 프로세스는 SIGINT 가 무시 상태로 상속됨(시험 스크립트 주의, controller 는 직접 신호 처리 등록).
 - 시험: `.sim_tmp/r2_full.sh TAG RUNSEC [VMAX]`(SKIPMAP=1, M=지도, WORLD, BOXES, INJECT=1 ITYPE IVAL), `.sim_tmp/r2_bringup.sh`, `.sim_tmp/r2_warn.sh`, `.sim_tmp/r2_offline.sh`, `.sim_tmp/duct_obs.world`(박스 2개)+`box_clear.py`.
 - 실차 미검증: 노트북 RViz 표시(viz_relay 에 /mapping/trajectory, /race/car_pose 추가), Jetson 에서 노드 분리 후 계획·제어 지연.
+
+## 2026-12-02 LIMO Pro 네 번째 실습 — ROS2 버전 실차 첫 주행, 1.0 m/s 13.3 s/랩
+- 망: 학교 KT_GiGA_1D78에서 로봇 Wi-Fi가 또 끊김(공유기까지는 정상, 로봇만 100 % 손실) → **핫스팟(로봇 172.20.10.11, 노트북 .8)이 안정적**(손실 0, 약 60~100 ms). 다음에도 핫스팟부터.
+  핫스팟 scp는 여전히 느림(pgm 170 KB가 0 %에서 멈춤) → 지도 파일은 로봇 화면에서 확인, 노트북 사본 없음(maps/real_1202 비어 있음).
+- **조교 `wego/teleop_launch.py`가 범용 `limo_base`(limo_driver.cpp)를 띄우도록 바뀜** → 이 드라이버의 publishOdometry에 Ackermann 분기가 없어 Ackermann 모드에서
+  "Invalid motion mode" 50 Hz 반복 + **/odom 미발행**. 해결 = `scripts/real/pro_driver.launch.py`(URDF + limo_base_ackerman + ydlidar + EKF, 카메라 제외)를 호스트에서 실행:
+  `ros2 launch ~/Documents/drv/pro_driver.launch.py`(오늘은 heredoc으로 ~/Documents/drv 에 만듦, 커밋 4d37c8c — push는 사용자가 해야 함. 권한 검사가 push 막음).
+  시작 직후 "Invalid motion mode" 4줄은 정상. docker pull 중 모터보드 "Check sum failed" 몇 줄은 무해.
+- 셋업: docker pull이 압축 해제 중 멈춤(부하 0) → Ctrl+C 후 setup.sh 재실행으로 완료, 빌드 15 s. 셋업까지 약 40분 → 예선 4분 기준 너무 느림, 이미지 사전 준비 필요.
+- check_sensors: /scan 10, /odom 49.9, /odometry/filtered 30, /imu 100 Hz, motion_mode 1, control_mode 3(조종기), 배터리 11.3 V.
+- 매핑 t1202(ROS2 mapping.launch): ICP 인라이어 0.76, 1.7 cm, 보정 0.21 m·1.85°, 382×449칸. raceline: 최단선 5.36 m(이상), QP 실패 → 중앙 루프 폴백 → 12.37 m, 곡률 1.76(한도 1.25 초과), 벽 0.43 m, 독립 장애물 173개.
+- 주행(ROS2 race.launch, calib_pro_1118): 0.3 m/s + 장애물 회피 성공. **vmax 1.0: 13바퀴 이상 완주, LAP 13 = 13.33 s.**
+  상태 줄 문제: **plan 330~456 ms**(노트북 80 ms의 5배), **장애물 없는데 obs 1200~2500점**, o +0.3~0.5 m 계속 치우침, clr 0.12~0.19, localizer 점수 0.62~0.75,
+  "회피 방향 결정 ... 장애물 −1.9 m"(트랙 밖 물체로 추정). 열린 방 트랙이라 사람·물건이 장애물로 대량 인식 → 계획 느려짐·치우침.
+- **사용자 관찰: 갑자기 들어온 사람/장애물을 약 2초 늦게 피함.** 원인 후보: ① 스캔 시각 TF를 0.05 s 안에 못 찾으면 장애물 인식에서 스캔을 버림(race_driver on_scan, localizer와 같은 문제 가능)
+  — 측정용 `scripts/real/check_scan_tf.py` 만듦(실차 미실행) ② plan 400 ms(확인됨) ③ obs 수천 점(확인됨) + 3점 이웃 조건·W_HYST.
+- **race.launch를 Ctrl+C로 끌 수 없었음**(원인 미확인, docker exec 셸). 정지는 조종기 SWB 가운데 + 다른 창 `pkill -f "limo_race/lib"`.
+- 다음 할 일: (1) Ctrl+C 종료 문제 (2) 장애물 지연: check_scan_tf 실측, TF 폴백, obs 점 줄이기(트랙 밖 점 제외 — 지도 빈칸·트랙 내부만), Jetson plan 시간(lite, 점 수 상한)
+  (3) raceline 곡률 초과·최단선 이상 원인 (4) 실차 후진/Hybrid A* 첫 검증(통로 막고 0.3 m/s) (5) 추월(움직이는 물체 추적, 예상 20~30 h) — 지연 수정 후
+  (6) 셋업 시간 단축(드라이버 launch를 setup 안내에 반영, teleop_launch 안내 문구 수정).
