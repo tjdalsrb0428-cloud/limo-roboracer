@@ -105,6 +105,50 @@ STOP_MARGIN = 0.35      # 막혔을 때 정지 여유(m)
 REV_T = 0.9             # 복구 후진 시간(s)
 MAN_TIME = 3.0          # Hybrid A* 탐색 시간 한도(s)
 DEBUG = bool(__import__('os').environ.get('RACE_DEBUG'))
+# 실차 전용(PROF 있을 때만, 2026-12-03): 시뮬/중간고사 동작은 그대로
+BODY_FRONT = 0.27       # base_link → 차 앞면(범퍼 포함) 거리 + 0.04 (가상 장애물 위치). set_body 가 갱신
+BODY_REAR = 0.27        # base_link → 차 뒷면 거리 + 0.04
+SCAN_TF_LAG = 0.1       # 스캔 시각 TF 가 없으면 이 시간 이내 최신 TF 사용(실차 EKF TF 지연, 12-02 반응 지연 후보)
+OBS_LAT_MAX = 2.1       # 레이스라인에서 옆으로 이보다 먼 점은 장애물에서 제외(횡후보 ±1.6 + 차체 + 여유 0.45 밖 = 계획에 무관)
+PERSIST_R = 0.06        # 가는 물체: 이웃이 적어도 직전 스캔 같은 자리(이 거리 이내)에 점이 있었으면 인정
+
+
+def set_body(prof):
+    """실차 프로파일(차 길이·폭 + 범퍼)로 차체 원 모델과 기준 거리를 다시 계산한다.
+    차체 = base_link 기준 x ∈ [-L/2, L/2 + 범퍼앞], 반폭 W/2 + 범퍼옆 → 진행방향 원 5개로 덮는다.
+    기준 거리는 시뮬 값(반경 0.1325: C_HARD +0.0325, C_TIGHT +0.0095, C_START -0.0125)과 같은 여유를 유지한다."""
+    global BODY_OFF, C_HARD, C_TIGHT, C_START, BODY_FRONT, BODY_REAR
+    v = prof['vehicle']
+    L, W = float(v['length']), float(v['width'])
+    xr = -L / 2
+    xf = L / 2 + float(v.get('bumper_front', 0.0))
+    hw = W / 2 + float(v.get('bumper_side', 0.0))
+    n = 5
+    s = (xf - xr) / n
+    r = math.hypot(hw, s / 2)
+    BODY_OFF = tuple(float(round(xr + s / 2 + s * i, 4)) for i in range(n))
+    C_HARD = round(r + 0.0325, 4)
+    C_TIGHT = round(r + 0.0095, 4)
+    C_START = round(r - 0.0125, 4)
+    BODY_FRONT = xf + 0.04
+    BODY_REAR = -xr + 0.04
+    return dict(BODY_OFF=BODY_OFF, r=round(r, 4), C_HARD=C_HARD, C_TIGHT=C_TIGHT, C_START=C_START)
+
+
+def lite_wanted(lite, prof):
+    """lite: True/False 또는 'auto'(= 로봇 프로파일 planner.lite, 없으면 False)."""
+    if isinstance(lite, str):
+        s = lite.strip().lower()
+        if s in ('auto', ''):
+            return bool(prof and prof.get('planner', {}).get('lite', False))
+        return s in ('1', 'true', 'yes', 'on')
+    return bool(lite)
+
+
+def set_lite():
+    global N_ST, N_RIDGE, OFFS
+    N_ST, N_RIDGE = 12, 3
+    OFFS = np.round(np.arange(-1.56, 1.5601, 0.12), 3)
 
 
 def yaw_of(q):
@@ -324,7 +368,18 @@ class Race(Node):
             t = self.tfb.lookup_transform('odom', sc.header.frame_id, Time.from_msg(sc.header.stamp),
                                           timeout=Duration(seconds=0.05))
         except Exception:
-            return
+            if PROF is None:
+                return
+            # 실차: EKF TF(30 Hz)가 스캔보다 늦게 오면 스캔을 다 버리게 됨 → SCAN_TF_LAG 이내 최신 TF 사용
+            try:
+                t = self.tfb.lookup_transform('odom', sc.header.frame_id, Time())
+            except Exception:
+                return
+            ts = sc.header.stamp.sec + sc.header.stamp.nanosec * 1e-9
+            tt = t.header.stamp.sec + t.header.stamp.nanosec * 1e-9
+            if abs(ts - tt) > SCAN_TF_LAG:
+                return
+            self.n_tf_fb = getattr(self, 'n_tf_fb', 0) + 1
         tr = t.transform
         lx, ly, lyaw = self.to_map(tr.translation.x, tr.translation.y, yaw_of(tr.rotation))
         if PROF is not None:            # 실차: 0·inf·범위 밖·자기 차체 점 제거
@@ -345,7 +400,26 @@ class Race(Node):
         c = self.m.clear(P)
         keep = c > WALL_TOL
         P, r, ang = P[keep], r[keep], ang[keep]
-        if len(P) >= 3:
+        if PROF is not None and len(P):
+            # 실차: 레이스라인에서 옆으로 먼 점(트랙 밖 사람·가구) 제외 → 점 수·계획 시간·치우침 감소
+            if getattr(self, '_rl_id', None) is not id(self.R):
+                self._rl_tree = cKDTree(self.R)
+                self._rl_id = id(self.R)
+            dl = self._rl_tree.query(P, k=1)[0]
+            k = dl < OBS_LAT_MAX
+            P, r, ang = P[k], r[k], ang[k]
+        if PROF is not None:
+            # 실차: 이웃이 적은 점(1 m 밖 2 cm 기둥 = 1~2점)도 직전 스캔 같은 자리에 점이 있었으면 인정(잡음은 한 번만 나타남)
+            cand = P
+            if len(P):
+                D = np.hypot(P[:, None, 0] - P[None, :, 0], P[:, None, 1] - P[None, :, 1])
+                k = (D < 0.15).sum(1) >= 3
+                prev = getattr(self, '_prev_cand', None)
+                if prev is not None and len(prev) and not k.all():
+                    k[~k] = cKDTree(prev).query(P[~k], k=1)[0] < PERSIST_R
+                P, r, ang = P[k], r[k], ang[k]
+            self._prev_cand = cand
+        elif len(P) >= 3:
             # 고립 잡음점 제거: 주변 0.15m 내 이웃 2개 이상
             D = np.hypot(P[:, None, 0] - P[None, :, 0], P[:, None, 1] - P[None, :, 1])
             k = (D < 0.15).sum(1) >= 3
@@ -983,7 +1057,7 @@ class Race(Node):
         x, y, yaw = p
         u = np.array([math.cos(yaw), math.sin(yaw)])
         nrm = np.array([-u[1], u[0]])
-        c = np.array([x, y]) + d * 0.27 * u
+        c = np.array([x, y]) + d * (BODY_FRONT if d > 0 else BODY_REAR) * u
         P = c + np.linspace(-0.15, 0.15, 11)[:, None] * nrm
         self.virt.append((self.now() + 8.0, P))
         self.get_logger().warn(f'{"앞" if d > 0 else "뒤"} 막힘 -> 가상 장애물 표시')
@@ -1097,6 +1171,7 @@ def main():
     ap.add_argument('--sim', action='store_true', help='--robot 과 함께: 시뮬 시간 사용(실차 흉내 시뮬)')
     ap.add_argument('--vmax', type=float, default=None, help='최고 속도 m/s (첫 실차 시험은 0.3~0.5)')
     ap.add_argument('--lite', action='store_true', help='계산 줄이기(Jetson Nano): 정거장 12개, 횡후보 0.12 m, 능선 3')
+    ap.add_argument('--no-lite', action='store_true', help='실차 프로파일이 lite 를 기본으로 켜도(planner.lite) 끈다')
     ap.add_argument('--global-only', action='store_true',
                     help='local planner 끔: 레이스라인만 추종(장애물 회피 없음, Q1 장애물 없는 맵 전용)')
     a = ap.parse_args()
@@ -1109,16 +1184,17 @@ def main():
         a.traj = stem + '_traj.csv'
     a.odom = a.init is None
     a.sim_time = True
-    global PROF, WB, REAR, K_MAX, TRACK_RATIO, V_MAX, M2O_TAU, N_ST, OFFS, N_RIDGE
-    if a.lite:
-        N_ST, N_RIDGE = 12, 3
-        OFFS = np.round(np.arange(-1.56, 1.5601, 0.12), 3)
-        print(f'[lite] 정거장 {N_ST}개({N_ST * DS_ST:.1f} m), 횡후보 {len(OFFS)}개, 능선 {N_RIDGE}', flush=True)
+    global PROF, WB, REAR, K_MAX, TRACK_RATIO, V_MAX, M2O_TAU
     if a.vmax is not None:
         V_MAX = a.vmax
     if a.robot:
         from robot_profile import load_profile
         PROF = load_profile(a.robot, a.calib)
+    if (a.lite or lite_wanted('auto', PROF)) and not a.no_lite:
+        set_lite()
+        print(f'[lite] 정거장 {N_ST}개({N_ST * DS_ST:.1f} m), 횡후보 {len(OFFS)}개, 능선 {N_RIDGE}', flush=True)
+    if a.robot:
+        print(f'[차체] {set_body(PROF)}', flush=True)
         veh = PROF['vehicle']
         WB = float(veh['wheelbase'])
         REAR = WB / 2                                   # LIMO base_link = 앞뒤 바퀴 가운데

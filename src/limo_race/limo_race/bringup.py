@@ -6,7 +6,7 @@
   2) global path(map_server + raceline_generator) 생성·저장
   3) 주행(race.launch) READY → 다른 터미널에서  ros2 run limo_race go
   4) Ctrl+C → 정지 명령 후 전체 종료
-인자(launch 와 같다): calib:=auto  sim:=false  own_odom:=false  viz:=true  lite:=false  slow:=false  global_only:=false
+인자(launch 와 같다): calib:=auto  sim:=false  own_odom:=false  viz:=true  lite:=auto  slow:=false  global_only:=false
       skip_mapping:=true (이미 저장한 NAME 지도로 2)부터)   skip_raceline:=true (NAME_raceline.csv 있으면 3)부터)
 """
 import os
@@ -19,7 +19,7 @@ from limo_race import common
 from limo_race.tools import ros_params
 
 DEF = dict(robot='limo_pro', calib='auto', map='map', vmax='1.0', sim='false', own_odom='false', viz='true',
-           lite='false', slow='false', global_only='false', skip_mapping='false', skip_raceline='false')
+           lite='auto', slow='false', global_only='false', skip_mapping='false', skip_raceline='false')
 INT = {'n': 0, 't': 0.0}
 
 

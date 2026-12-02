@@ -132,7 +132,15 @@ def scan_valid(msg, prof):
     m = float(prof['lidar'].get('self_margin', 0.03))
     xb = float(prof['lidar'].get('x_offset', 0.0)) + r * np.cos(a)       # base_link 기준
     yb = r * np.sin(a)
-    body = (np.abs(xb) <= v['length'] / 2 + m) & (np.abs(yb) <= v['width'] / 2 + m)
+    L2, W2 = v['length'] / 2, v['width'] / 2
+    body = (np.abs(xb) <= L2 + m) & (np.abs(yb) <= W2 + m)                # 차체·바퀴(예전과 같음)
+    if 'self_margin_front' in prof['lidar']:
+        # 앞쪽은 차 앞 끝까지만 위 상자(바퀴 여유 m), 그 앞 범퍼 구간은 범퍼 크기 + 작은 여유만 버림 → 범퍼에 닿은 물체도 보이게
+        mf = float(prof['lidar']['self_margin_front'])
+        bf = float(v.get('bumper_front', 0.0))
+        bw = W2 + float(v.get('bumper_side', 0.0)) + mf
+        body = ((xb >= -(L2 + m)) & (xb <= L2) & (np.abs(yb) <= W2 + m)) | \
+               ((xb > L2) & (xb < L2 + bf) & (np.abs(yb) <= bw))     # 범퍼 앞면 바깥은 전부 살림
     ok &= ~body
     return a[ok], r[ok]
 

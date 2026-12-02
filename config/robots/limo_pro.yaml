@@ -35,6 +35,11 @@ vehicle:
   track: 0.172                # (추정, LIMO1과 동일 가정)
   length: 0.322               # (추정) 실측 필요
   width: 0.220                # (추정) 실측 필요
+  bumper_front: 0.07          # 파란 범퍼가 차 앞 끝보다 앞으로 나온 길이(사용자 눈대중 2026-12-03, 시험 때도 장착). 라이다보다 낮음
+  bumper_side: 0.005          # 범퍼가 차 폭보다 한쪽으로 넓은 길이(눈대중, 불확실)
+
+planner:
+  lite: true                  # race.launch lite:=auto 기본값 → Pro 는 계산 줄이기 켬(12-02 실차 plan 330~456 ms)
 
 lidar:
   # YDLIDAR Tmini Plus, 2026-11-04 /scan 실측
@@ -46,6 +51,8 @@ lidar:
   range_max: 12.0
   x_offset: 0.103             # (추정, URDF 오프셋이 이상해 실측 필요)
   self_margin: 0.07            # 차체(vehicle 길이·폭) + 이 여유 안의 점 = 자기 몸체·바퀴 → 버림(시뮬 Pro ±101° 밖 바퀴가 옆 0.165 m까지 찍힘)
+  self_margin_front: 0.01      # 범퍼 구간(차 앞 끝 ~ 범퍼 앞면)만: 범퍼 옆면 + 이 여유까지만 버림(앞면 바깥은 전부 살림)
+                               # (12-02 범퍼 끝 옆에 닿은 의자 다리가 옆 여유 0.07 안이라 안 보였음. 범퍼는 라이다보다 낮아 안 찍힘)
 
 calib:
   # 로봇마다 다름 → 실습 때 calib_steer.py / calib_speed.py로 측정해서 덮어쓴다

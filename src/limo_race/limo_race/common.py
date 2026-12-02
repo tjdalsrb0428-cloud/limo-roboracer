@@ -114,12 +114,13 @@ def load_robot(robot, calib='auto', log=print):
 def configure_driver(rd, prof, vmax, lite=False, slow=False):
     """race_driver 모듈 전역값을 실차 프로파일로 설정 (race_driver.py main 의 --robot 처리와 같다)."""
     rd.NO_SLOW = not slow
-    if lite:
-        rd.N_ST, rd.N_RIDGE = 12, 3
-        rd.OFFS = np.round(np.arange(-1.56, 1.5601, 0.12), 3)
+    if rd.lite_wanted(lite, prof):          # lite: true/false 또는 auto(= 프로파일 planner.lite)
+        rd.set_lite()
+        print(f'[lite] 정거장 {rd.N_ST}개, 횡후보 {len(rd.OFFS)}개, 능선 {rd.N_RIDGE}', flush=True)
     if vmax and vmax > 0:
         rd.V_MAX = vmax
     rd.PROF = prof
+    print(f'[차체] {rd.set_body(prof)}', flush=True)
     veh = prof['vehicle']
     rd.WB = float(veh['wheelbase'])
     rd.REAR = rd.WB / 2
