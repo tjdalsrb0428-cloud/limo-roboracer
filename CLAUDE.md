@@ -558,3 +558,6 @@ Jetson Nano 계획 시간, LIMO1 실제 라이다 사양(공개 저장소 값과
   | dev lite 끔, 느린 CPU | 49.3/57.8(2바퀴) | 0.191 | **−0.069 덕트 충돌** | 350(p90 628) | 3 |
   느린 CPU = local_planner 를 코어 1개 + 같은 코어 부하 2개(`.sim_tmp/r2_full_slow.sh`, SLOWCPU=1) → lite 끔 plan 350 ms 로 12-02 실차(330~456)와 비슷하게 재현.
   **결론: lite 켬 유지**(느린 CPU에서 lite 끔은 덕트 충돌·탈출). 실차에서 plan ms·랩 재확인 예정.
+- 이미지 v2(2026-12-03, dev setup.sh 기본): slam_toolbox 제거 + tf2_ros_py 명시 → 압축 해제 2.63 → 1.48 GB, 받기/tar 562 → **347 MB**. Docker Hub `tjdalsrb0428/limo-robot:v2` push, USB용 `/home/mksung0428/limo-robot_v2.tar`.
+  ARM64 에뮬레이션에서 numpy/scipy/skimage, ackermann·limo_msgs, limo_race 빌드(44 s)·import·실행 파일 17개 확인. v1은 Hub에 남김(문제 시 `setup.sh limo_pro --image tjdalsrb0428/limo-robot:v1`).
+  slam_mapper.py·config/slam·config/cartographer/limo_race_2d.lua 삭제(매핑은 loop_mapper만). 카메라는 쓰지 않음(라이다 + odom/IMU만).

@@ -19,7 +19,7 @@
 
 ## 0. 전날 준비 (노트북)
 - [ ] dev 최신이 GitHub에 있는지: `cd /home/mksung0428/Downloads/LIMO_GAZEBO/ws_limo_humble && git status && git log origin/dev -1 --oneline`
-- [ ] USB 메모리에 이미지 백업: `cp /home/mksung0428/limo-robot_v1.tar /media/mksung0428/USB이름/` (pull이 멈추거나 느릴 때 대비)
+- [ ] USB 메모리에 이미지 백업: `cp /home/mksung0428/limo-robot_v2.tar /media/mksung0428/USB이름/` (pull이 멈추거나 느릴 때 대비, v2 약 0.35 GB 예상)
 - [ ] 줄자, 노트북 충전기, USB Wi-Fi 동글, 폰 충전(핫스팟), 가는 기둥 역할 물건(의자 등은 현장)
 
 ## 1. 하드웨어 확인 (5분)
@@ -59,7 +59,7 @@ bash scripts/real/setup.sh limo_pro
 ```
 - clone이 끝나면 바로 로봇 창 1에서 3단계 드라이버 실행.
 - pull 진행 표시가 몇 분째 그대로면 다른 창에서 `uptime` → 부하가 0.x면 멈춘 것 → Ctrl+C 후 `bash scripts/real/setup.sh limo_pro` 다시(받은 부분은 이어짐).
-  또 멈추면 USB: `bash scripts/real/setup.sh limo_pro --tar /media/wego/USB이름/limo-robot_v1.tar`
+  또 멈추면 USB: `bash scripts/real/setup.sh limo_pro --tar /media/wego/USB이름/limo-robot_v2.tar`
 - 끝 줄 `limo_race 빌드` → `Finished` 확인. 안내 문구의 `teleop_launch.py`는 무시(3단계 사용).
 - 컨테이너 들어가기(로봇 창 2, 3, 4 공통): `sudo docker exec -it limo_race bash` → 프롬프트 `(limo_race)`.
 
@@ -152,3 +152,4 @@ rm -rf ~/Documents/drv
 | 로봇이 명령에 안 움직임 | SWB 위인지, check_sensors의 control_mode·motion_mode |
 | `scp`가 0 %에서 멈춤 | 핫스팟 전송 느림 → USB 메모리 |
 | `scp`에 `unknown user 1000` | 컨테이너에서 친 것 → 노트북 터미널에서 |
+| v2 이미지에서 무언가 빠졌다는 오류(ModuleNotFoundError 등) | 예전 이미지로: `bash scripts/real/setup.sh limo_pro --image tjdalsrb0428/limo-robot:v1` |

@@ -2,14 +2,15 @@
 # 코드는 넣지 않는다 → 로봇 ~/Documents 에 git clone 한 코드를 마운트해서 쓴다(이미지는 public 이어도 됨).
 #
 # 빌드(노트북, ARM64 에뮬레이션 필요):
-#   docker buildx build --platform linux/arm64 -t tjdalsrb0428/limo-robot:v1 --load docker/robot
+#   docker buildx build --platform linux/arm64 -t tjdalsrb0428/limo-robot:v2 --load docker/robot
+# v2(2026-12-03): slam_toolbox 제거(매핑은 자체 loop_mapper, 실차 미사용, 의존성 포함 약 0.9 GB) → v1 2.63 GB / 받기 562 MB 에서 축소
 FROM ros:humble-ros-base
 
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        ros-humble-slam-toolbox \
         ros-humble-ackermann-msgs \
         ros-humble-tf2-ros \
+        ros-humble-tf2-ros-py \
         ros-humble-tf2-geometry-msgs \
         python3-pip python3-yaml \
     && rm -rf /var/lib/apt/lists/*
