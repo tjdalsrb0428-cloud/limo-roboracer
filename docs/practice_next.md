@@ -1,206 +1,154 @@
-# 다음 실습 절차서 (2시간, LIMO1 / LIMO Pro 공용)
+# 다음 실습 절차서 (2시간, LIMO Pro 기준 · 2026-12-03 갱신)
 
-목표: **셋업 → 측정(보정값) → 정리**를 확실히 끝낸다. 매핑·주행은 해당 코드(할 일 5~7번)가 준비되면 이 문서에 추가한다.
-원칙: 로봇에서는 실행·측정만 한다. 로봇 호스트 설정은 건드리지 않는다. 대용량 작업(큰 복사·압축)은 주행·기록 중 금지(라이다가 죽음).
+목표: **dev 버전 실차 검증** — lite 켬/끔 비교, 범퍼 쪽 라이다 마스크, 장애물 반응, 후진 탈출, 줄자 측정.
+원칙: 로봇 호스트 파일은 수정하지 않는다(우리 파일은 `~/Documents` 안에만). 주행·기록 중 대용량 작업(docker pull, 큰 복사) 금지.
+명령은 ROS2 버전(`limo_race`) 기준. python3 버전은 `docs/ros2_commands.md` 첫머리 참고.
 
 | 시간 | 단계 |
 |---|---|
 | 0~5분 | 1. 하드웨어 확인 |
-| 5~20분 | 2. 네트워크·SSH |
-| 20~25분 | 3. 드라이버 실행 |
-| 25~35분 | 4. 우리 환경(setup.sh) |
-| 35~75분 | 5. 측정 |
-| 75~105분 | 매핑(5-2) → 레이스라인 → 저속 자율주행(5-3) |
-| 105~120분 | 6. 결과 저장, 7. 정리 |
+| 5~15분 | 2. 핫스팟·SSH |
+| 15~20분 | 3. 드라이버 |
+| 20~45분 | 4. 코드·컨테이너(docker pull이 대부분) |
+| 45~55분 | 5. 점검(센서·TF 지연·자기 몸체 점·줄자) |
+| 55~70분 | 6. 매핑 → 레이스라인 |
+| 70~105분 | 7. 주행 시험(lite 켬/끔, 장애물, 후진) |
+| 105~120분 | 8. 결과 저장, 9. 정리 |
 
 ---
 
 ## 0. 전날 준비 (노트북)
-- [ ] USB 메모리에 이미지 백업 복사: `cp /home/mksung0428/limo-robot_v1.tar /media/mksung0428/USB이름/`
-- [ ] 줄자, 노트북 충전기, USB Wi-Fi 동글, 폰(핫스팟 대비) 충전
-- [ ] 코드 최신 push 확인: `cd /home/mksung0428/Downloads/LIMO_GAZEBO/ws_limo_humble && git status && git log origin/main -1 --oneline`
+- [ ] dev 최신이 GitHub에 있는지: `cd /home/mksung0428/Downloads/LIMO_GAZEBO/ws_limo_humble && git status && git log origin/dev -1 --oneline`
+- [ ] USB 메모리에 이미지 백업: `cp /home/mksung0428/limo-robot_v1.tar /media/mksung0428/USB이름/` (pull이 멈추거나 느릴 때 대비)
+- [ ] 줄자, 노트북 충전기, USB Wi-Fi 동글, 폰 충전(핫스팟), 가는 기둥 역할 물건(의자 등은 현장)
 
 ## 1. 하드웨어 확인 (5분)
-- [ ] 바닥에 놓기, 상자·조종기·로봇 번호 일치 → **로봇 번호 기록**: ______
-- [ ] LIMO1인지 Pro인지 기록: ______  (아래에서 `ROBOT=limo1` 또는 `ROBOT=limo_pro`)
-- [ ] 충전기 분리, 배터리 커넥터 확인
-- [ ] 바퀴 노브 = Ackermann(주황불 아님), 전원 버튼 **살살 길게**
-- [ ] 조종기 SWB **가운데**로 전후진·조향 살짝 확인
+- [ ] 바닥에 놓기, 로봇 번호 기록: ______
+- [ ] 바퀴 노브 = Ackermann, 전원 버튼 **살살 길게**, 앞 LED 녹색
+- [ ] 조종기 SWB **가운데**(수동)로 전후진·조향 살짝 확인
+- [ ] 배터리 전압은 5단계 check_sensors에서 확인(12-02 11.3 V)
 
-## 2. 네트워크·SSH (15분)
-**학교 Wi-Fi 먼저**, 안 되면 바로 핫스팟.
-1. 로봇 화면 오른쪽 위 Wi-Fi → 학교 Wi-Fi 연결
-   - 학번 등 **개인 계정 로그인**이 필요한 Wi-Fi면 → 공용 로봇에 계정 저장 금지 → 핫스팟으로
-2. 로봇 터미널: `hostname -I` → Wi-Fi IP(172.17.0.1은 docker라 아님) 기록: ______
-3. 노트북도 같은 Wi-Fi에 연결 후 노트북 터미널:
+## 2. 핫스팟·SSH (10분) — 학교 Wi-Fi는 로봇이 자주 끊김 → **핫스팟부터**
+1. 폰 핫스팟 켜기 → 로봇 화면에서 핫스팟 연결 → 로봇 터미널 `hostname -I` → 172.20.10.x 기록: ______
+2. 노트북도 같은 핫스팟 → 노트북 터미널(`mksung0428@`):
 ```bash
-ping -c 3 로봇IP
-ssh -o ServerAliveInterval=5 wego@로봇IP        # Pro (비번 wego). LIMO1은 agilex@로봇IP (비번은 조교 확인)
+ping -c 3 172.20.10.로봇
+ssh -o ServerAliveInterval=5 wego@172.20.10.로봇
 ```
-   - ping 실패 = 기기 간 통신 차단(클라이언트 격리) → 핫스팟으로
-   - 로그인 메뉴가 나오면 `1` (Global)
-4. 핫스팟일 때: 폰을 로봇·노트북 가까이, 핫스팟 화면 켜 두기. (지난번 ping 0.3~1.7 s → 화면 반응 느림 정상)
+   - 비번 `wego`, 메뉴가 나오면 `1`. 호스트 키 경고(`known by other names`)는 같은 로봇이면 `yes`.
+   - 이후 "로봇 창"은 전부 이 방식으로 새 노트북 터미널에서 ssh 해서 연다.
 
-## 3. 드라이버 실행 (5분) — SSH 터미널 1 (계속 켜 둠)
-**Pro**
+## 3. 드라이버 (5분) — 로봇 창 1 (계속 켜 둠)
+조교 `wego teleop_launch.py`가 범용 드라이버를 띄우면 Ackermann에서 /odom이 안 나온다(12-02, "Invalid motion mode"가 계속 나옴).
+→ Ackermann 전용 드라이버를 띄우는 우리 launch를 쓴다. 코드는 4단계에서 받으므로 **4단계 clone 후에** 실행:
 ```bash
-export ROS_LOCALHOST_ONLY=1
-source /opt/ros/humble/setup.bash; source /home/wego/wego_ws/install/setup.bash
-ros2 launch wego teleop_launch.py
+export ROS_LOCALHOST_ONLY=1; source /opt/ros/humble/setup.bash; source ~/wego_ws/install/setup.bash
+ros2 launch ~/Documents/limo-roboracer/scripts/real/pro_driver.launch.py
 ```
-**LIMO1** (조교 공지 방식, 조교 컨테이너 안에서)
-```bash
-sudo docker run -it --name limo_humble --network host --privileged --device=/dev/ttyTHS1:/dev/ttyTHS1 --device=/dev/ttyUSB0:/dev/ttyUSB0 -v /dev/bus/usb:/dev/bus/usb -v /home/agilex/Documents:/home/agilex/Documents yspark98/limo1_humble:latest bash
-# (이미 있으면) sudo docker start limo_humble && sudo docker exec -it limo_humble bash
-export ROS_LOCALHOST_ONLY=1
-cd /home/agilex/Documents/limo_basic_ws && source install/setup.bash && ros2 launch wego teleop_launch.py
-```
-- `Now lidar is scanning...` 나오면 정상. `Check Sum` 오류가 계속되면 Ctrl+C 후 다시 실행.
+- 정상: "Invalid motion mode"는 시작 직후 몇 줄만, `Now lidar is scanning...`.
+- docker pull 중 `Check sum failed` 몇 줄은 무해. 계속 쏟아지거나 라이다 `Failed`면 Ctrl+C 후 다시 실행.
+- 혹시 조교 launch가 원래대로(`limo_ackerman_base`)면 `ros2 launch wego teleop_launch.py`도 된다(확인: `pgrep -af limo_ackerman_base`).
 
-## 3-1. 코드로 움직이는지 확인 (5분) — SSH 터미널 2, 우리 컨테이너 띄우기 전
-로봇 바닥, 앞 1 m 이상 비움, Ackermann 모드, **조종기 SWB 위(코드 제어)**, 한 명은 조종기 들고 대기(이상하면 SWB 가운데).
-**Pro** (호스트):
+## 4. 코드·컨테이너 (25분, 대부분 docker pull) — 로봇 창 2
+**dev 브랜치**를 받는다(성공 버전 main으로 돌아가려면 아래 `-b dev`를 빼고 다시 clone).
 ```bash
-export ROS_LOCALHOST_ONLY=1; source /opt/ros/humble/setup.bash; source /home/wego/wego_ws/install/setup.bash
-ros2 topic info /limo/ack_cmd                      # Subscription count 1 이상
-ros2 topic pub -r 10 -t 20 /limo/ack_cmd ackermann_msgs/msg/AckermannDrive "{speed: 0.2, steering_angle: 0.0}"
-ros2 topic pub -r 10 -t 20 /limo/ack_cmd ackermann_msgs/msg/AckermannDrive "{speed: 0.2, steering_angle: 0.3}"
-ros2 topic pub -t 5 /limo/ack_cmd ackermann_msgs/msg/AckermannDrive "{speed: 0.0}"
-```
-**LIMO1** (조교 컨테이너 안):
-```bash
-export ROS_LOCALHOST_ONLY=1
-ros2 topic pub -r 10 -t 20 /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.2}}"
-ros2 topic pub -r 10 -t 20 /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.2}, angular: {z: 0.5}}"
-ros2 topic pub -t 5 /cmd_vel geometry_msgs/msg/Twist "{}"
-```
-- 각 2초(약 0.4 m) 직진 → 좌회전 → 정지. 확인: 전진 방향, **양수 조향 = 왼쪽**, 명령 끝나면 멈추는지.
-- 안 움직이면: SWB 위치 → `ros2 topic echo --once /limo_status`의 control_mode 기록.
-
-## 4. 우리 환경 (10분) — SSH 터미널 2
-```bash
-export ROS_LOCALHOST_ONLY=1
-git clone --depth 1 --filter=blob:none --sparse https://github.com/tjdalsrb0428-cloud/limo-roboracer.git ~/Documents/limo-roboracer
+rm -rf ~/Documents/limo-roboracer
+git clone -b dev --depth 1 --filter=blob:none --sparse https://github.com/tjdalsrb0428-cloud/limo-roboracer.git ~/Documents/limo-roboracer
 cd ~/Documents/limo-roboracer && git sparse-checkout set scripts config docker docs src/limo_race src/limo_race_msgs
-bash scripts/real/setup.sh limo_pro                                   # LIMO1이면 limo1
-#   인터넷 느리면: bash scripts/real/setup.sh limo_pro --tar /media/계정/USB이름/limo-robot_v1.tar
-sudo docker exec -it limo_race bash
+bash scripts/real/setup.sh limo_pro
 ```
-컨테이너 안(이후 측정은 전부 여기서. 들어가면 코드 폴더에서 시작하고 ROS는 자동 source됨):
-```bash
-cd scripts/real
-ROBOT=limo_pro                                                         # LIMO1이면 limo1
-```
-- 컨테이너에서 토픽이 안 보이면: `ros2 topic list` → 비어 있으면 ROS_LOCALHOST_ONLY가 드라이버와 같은지(둘 다 1) 확인.
-- docker 막힘 대비: 측정 스크립트는 로봇 호스트에서도 돈다(Pro 호스트: `source /opt/ros/humble/setup.bash` 후 같은 명령).
+- clone이 끝나면 바로 로봇 창 1에서 3단계 드라이버 실행.
+- pull 진행 표시가 몇 분째 그대로면 다른 창에서 `uptime` → 부하가 0.x면 멈춘 것 → Ctrl+C 후 `bash scripts/real/setup.sh limo_pro` 다시(받은 부분은 이어짐).
+  또 멈추면 USB: `bash scripts/real/setup.sh limo_pro --tar /media/wego/USB이름/limo-robot_v1.tar`
+- 끝 줄 `limo_race 빌드` → `Finished` 확인. 안내 문구의 `teleop_launch.py`는 무시(3단계 사용).
+- 컨테이너 들어가기(로봇 창 2, 3, 4 공통): `sudo docker exec -it limo_race bash` → 프롬프트 `(limo_race)`.
 
-## 5. 측정 (40분) — 결과 숫자는 노트북 메모에 복사
-1. **센서 점검** (로봇 정지)
+## 5. 점검 (10분) — 로봇 창 2 `(limo_race)`, 로봇 정지
 ```bash
-python3 check_sensors.py --robot $ROBOT
+ros2 run limo_race check_sensors --ros-args -p robot:=limo_pro
+timeout 3 ros2 run tf2_ros tf2_echo odom base_link
+python3 scripts/real/check_scan_tf.py --sec 10
 ```
-   - 라이다 각도·점 수·주기가 프로파일과 다르면 기록. IMU 편향 기록.
-   - EKF 확인(우리 TF와 겹치는지): `timeout 3 ros2 topic echo --once /odometry/filtered | grep -A3 position` → NaN인지,
-     `timeout 5 ros2 run tf2_ros tf2_echo odom base_link` → TF가 나오는지(나오면 EKF가 TF 발행 중) 기록.
-   - 차체가 찍히는지: `check_hose.py --sector 110`에서 0.1~0.2 m 묶음이 ±100° 바깥에 있으면 자기 몸체.
-2. **덕트(벽) 감지** (로봇 정지, 덕트 정면 0.5 / 1 / 2 / 3 m에 차례로 놓고 각각 5초)
-```bash
-python3 check_hose.py --robot $ROBOT
-```
-   - 기록: 거리별 점 수/기대, 빠짐, 이음매 틈으로 바깥이 보이는지, 덕트보다 가까운 이상한 점(바닥 찍힘). Ctrl+C로 종료.
-3. **줄자 측정**: 차 길이·폭(바퀴 포함), 바닥~라이다 중심 높이, 라이다가 차 앞에서 얼마나 뒤에 있는지, 덕트 지름.
-4. 이제부터 로봇이 움직인다 → **조종기 SWB 위(코드 제어)**. 안 움직이면 `check_sensors` 상태 줄의 control_mode 확인.
-5. **속도 보정** (정면 2.5 m 이상 앞에 벽/상자, 일반 바닥·잔디 각각)
-```bash
-python3 calib_speed.py --robot $ROBOT --speed 0.3
-python3 calib_speed.py --robot $ROBOT --speed 0.6 --dist 1.5
-```
-   - 기록: speed_scale, odom_scale, 반응 지연.
-6. **직진 트림** (앞 2 m 이상 빈 곳)
-```bash
-python3 calib_steer.py --robot $ROBOT --mode straight
-```
-7. **조향 배율** (지름 2 m 원 공간)
-```bash
-python3 calib_steer.py --robot $ROBOT --mode circle --steer 0.3
-python3 calib_steer.py --robot $ROBOT --mode circle --steer 0.45 --time 6
-```
-   - 기록: steer_scale(좌/우), 0점 치우침, 최소 회전반경. 직진 트림은 steer_trim 넣고 다시 돌려 확인.
-8. 남는 시간: 드라이버의 계산 속도 확인(LIMO1 Jetson Nano) — 할 일 7번 lite 모드 준비되면 추가.
+- check_sensors: /scan 10, /odom 50, /odometry/filtered 30, /imu 100 Hz, motion_mode 1. 배터리 V 기록: ____
+- tf2_echo: 값이 찍히면 EKF가 TF 발행 중 → `own_odom` 쓰지 않음(기본값 그대로).
+- **check_scan_tf**(장애물 반응 지연 진단): "스캔 시각 TF 찾음 __ %", "스캔 stamp − 최신 TF __ ms" 기록. (dev는 0.1 s 이내 최신 TF로 대신 씀)
+- **줄자**(범퍼 포함 차체 모델, 지금 값은 추정): 차 길이(범퍼 제외) ____ cm (프로파일 32.2), 바퀴 바깥 폭 ____ cm (22.0),
+  범퍼가 차 앞 끝보다 나온 길이 ____ cm (7), 범퍼 폭 ____ cm, 라이다 중심 ~ 차 앞 끝 ____ cm (프로파일 5.8 = 16.1−10.3).
 
-### 5-2. 매핑 (20분) — 컨테이너 안, 조종기 SWB 가운데(수동)
-먼저 5-1에서 본 EKF TF 여부로 odom 결정: `tf2_echo odom base_link`가 나오면 그대로, 안 나오면 `--own-odom`.
+## 6. 매핑 → 레이스라인 (15분)
+로봇 창 2: 조종기 SWB **가운데**(수동)
 ```bash
-python3 loop_mapper.py ../../maps/real/track1 --robot $ROBOT            # (+ --own-odom), 시작 후 3초 정지
-# 조종기로 0.3~0.5 m/s 한 바퀴 → 출발 위치·방향에 세움 → Ctrl+C ("루프 ICP ... 보정" 줄 확인)
-python3 ../race/raceline.py ../../maps/real/track1.yaml                 # 레이스라인 생성
-python3 slam_mapper.py ../../maps/real/track1_carto --robot $ROBOT       # (비교용, 시간 남으면) Cartographer, 같은 방법
+ros2 launch limo_race mapping.launch.py robot:=limo_pro map:=t1210
 ```
-- `ICP 신뢰 낮음`/`출발점에서 멀다`가 나오면 다시 돌기. 결과 파일(수백 KB)은 6단계 scp로 노트북에.
-
-### 5-3. 저속 자율주행 (30분) — 컨테이너 터미널 3개, 조종기 SWB 위(코드 제어), 사람 1명은 조종기 들고 대기
-측정한 보정값은 먼저 `config/robots/calib_now.yaml`에 적어 둔다(아래 형식, 로봇 안에서 `cat > ... <<EOF`로 작성).
+- 0.3~0.5 m/s로 한 바퀴 → **섬(덕트) 옆 직선 구간 가운데**에서 출발과 같은 방향으로 세움(끝을 섬 끝 옆에서 멈추면 레이스라인 루프 추출 실패).
+로봇 창 3: `sudo docker exec -it limo_race bash` →
 ```bash
-# 터미널 2: (EKF TF 없을 때만) python3 odom_tf.py --robot $ROBOT                    ← 시작 후 2초 정지
-# 터미널 3: 위치추정 (차를 매핑 때 출발 위치·방향에 놓고)
-python3 localizer.py --map ../../maps/real/track1.yaml --robot $ROBOT --calib ../../config/robots/calib_now.yaml
-# 터미널 4: 드라이버 (처음엔 0.3, 되면 0.5 → 0.7). LIMO1이면 --lite
-python3 ../race/race_driver.py --robot $ROBOT --calib ../../config/robots/calib_now.yaml --map ../../maps/real/track1.yaml --vmax 0.3
-# READY 뒤 터미널 5: python3 ../race/go.py   / 정지: 드라이버 터미널 Ctrl+C (위험하면 조종기 SWB 가운데)
-```
-- localizer 상태 줄 `점수`가 0.8 이상, `퍼짐`이 0.05 m 이하여야 정상. 틀어지면 Ctrl+C 후 차를 출발 위치에 다시 놓고 localizer 재시작.
-- 기록: 랩 시간(`=== LAP`), 드라이버 상태 줄의 plan(ms)(LIMO1 계산 속도), 벽 접촉 여부.
-
-결과는 노트북에서 `config/robots/calib_로봇번호.yaml`로 저장해 커밋(예):
-```yaml
-calib:
-  steer_scale: 0.95
-  steer_trim: -0.012
-  speed_scale: 1.02
-  odom_scale: 0.98
-```
-
-### 5-4. ros2 명령 버전 (python3 대신, 같은 알고리즘) — 자세한 내용 `docs/ros2_commands.md`
-setup.sh 가 컨테이너 안에 `limo_race` 패키지를 빌드해 둔다(약 1분). 컨테이너에 들어가면 자동 source.
-```bash
-# 매핑 (터미널 A) → 한 바퀴 후 출발점에 세우고 터미널 B 에서 저장 → A 에서 Ctrl+C
-ros2 launch limo_race mapping.launch.py robot:=limo_pro map:=track1        # EKF TF 없으면 own_odom:=true
 ros2 service call /map_saver/save std_srvs/srv/Trigger
-# global path (A): 지도 + 파란 선 확인 후 Ctrl+C
-ros2 launch limo_race raceline.launch.py map:=track1
-# 주행 (A): READY 뒤 B 에서 go, 정지는 A 에서 Ctrl+C
-ros2 launch limo_race race.launch.py robot:=limo_pro map:=track1 vmax:=0.3
+```
+- 창 2에 `루프 ICP: 인라이어 0.5↑, 평균 오차 5 cm↓` + `저장:` 줄 → 창 2 Ctrl+C. `ICP 신뢰 낮음`/`출발점에서 멀다`면 출발점 근처로 가서 다시 저장.
+로봇 창 2:
+```bash
+ros2 launch limo_race raceline.launch.py map:=t1210
+```
+- `레이스라인: 길이 __ m, 최대곡률 __ (한도 1.25), 최소벽거리 __ m` 기록 → `저장:` 줄 뒤 Ctrl+C(그 뒤 "발행 중"은 대기 상태라 정상).
+- 지도 그림 확인: 로봇 화면에서 `~/Documents/limo-roboracer/maps/real/t1210_raceline.png`(빨간 선 = 레이스라인).
+
+## 7. 주행 시험 (35분)
+준비: 차를 매핑 끝 자세(출발 위치·방향)에 놓기, 조종기 SWB **위**(코드 제어), 한 명은 조종기 들고 대기.
+**정지 방법: Ctrl+C로 안 꺼진다(12-02).** → 조종기 SWB **가운데** + 로봇 창 3에서 `pkill -f "limo_race/lib"`.
+매 시험 사이에 남은 프로세스 확인: `pgrep -af "limo_race/lib"` → 있으면 위 pkill.
+
+로봇 창 2(주행) / 로봇 창 3(출발·정지):
+```bash
+# 창 2
+ros2 launch limo_race race.launch.py robot:=limo_pro map:=t1210 vmax:=0.5
+# 창 2에 READY 뒤, 창 3
 ros2 run limo_race go
-# 통합본(한 터미널): 매핑 → Ctrl+C(저장·레이스라인·주행 준비) → 다른 터미널 go → Ctrl+C(정지)
-ros2 run limo_race bringup robot:=limo_pro map:=track1 vmax:=0.3
 ```
-- 보정 파일은 자동(그 로봇의 최근 `config/robots/calib_*.yaml`). 바꾸려면 `calib:=calib_now.yaml`, 끄려면 `calib:=none`.
-- launch 는 노트북 RViz 중계(viz_relay)도 같이 켠다(`viz:=false` 로 끔).
+- 시작 로그에 `[lite] 정거장 12개`, `[차체] {... 'r': 0.1215 ...}`가 나오면 dev + lite 켬.
 
-## 6. 결과 저장 (5분)
-- 측정 출력은 SSH 화면에서 복사해 노트북 메모로. 파일이 생겼으면(지도 등, 수백 KB) 노트북 터미널에서:
+| # | 시험 | 명령 차이 | 기록 |
+|---|---|---|---|
+| 7-1 | 정지 상태 자기 몸체 점 | READY 후 go 하지 말고 창 3: `timeout 5 ros2 topic echo /race/plan --field n_obstacle` | 숫자가 0 근처여야 함(주변 1~2 m 비우고). 크면 범퍼 마스크 문제 → 숫자 기록 |
+| 7-2 | lite 켬, 장애물 없음 | `vmax:=0.5` → 되면 `vmax:=1.0`, 3바퀴 | `LAP`, `plan=`(ms), `obs=`, `o=`(치우침), 벽 접촉 |
+| 7-3 | lite 끔, 장애물 없음 | `vmax:=1.0 lite:=false`, 3바퀴 | 같은 항목 → 7-2와 비교 |
+| 7-4 | 장애물 회피(lite 켬) | `vmax:=1.0`, 박스 1~2개 + 가는 다리(의자) | 충돌 여부, 피하기 시작한 거리(영상), `obs=` |
+| 7-5 | 사람 끼어들기 | 주행 중 2 m 앞에 사람이 들어섬 | 반응까지 걸린 시간(영상), 로그 `회피 방향 결정` |
+| 7-6 | 후진 탈출 | `vmax:=0.3`, 통로를 상자로 완전히 막기 | `정지 감지 -> 후진`, `Hybrid A*` 로그, 실제로 후진하는지 |
+
+- lite 결정 기준: 7-2와 7-3이 둘 다 무충돌이면 plan이 짧은 쪽(시뮬에선 lite 켬). 한쪽이라도 접촉·탈출이 생기면 그쪽 버림.
+- 영상은 폰으로(소리 불필요). 시험 번호를 말하거나 화면에 보여 주고 시작하면 나중에 분석하기 쉽다.
+
+## 8. 결과 저장 (5분)
+- 숫자는 SSH 화면에서 복사해 노트북 메모로. 지도 파일은 핫스팟 scp가 멈추므로 **USB 메모리**로:
 ```bash
-scp -o ServerAliveInterval=5 -r wego@로봇IP:Documents/limo-roboracer/maps /home/mksung0428/Downloads/LIMO_GAZEBO/ws_limo_humble/maps/real_$(date +%m%d)
+# 로봇 창(호스트, 컨테이너 밖). USB 꽂은 뒤 경로 확인: ls /media/wego/
+cp ~/Documents/limo-roboracer/maps/real/t1210* /media/wego/USB이름/
 ```
 
-## 7. 정리 (10분) — 반드시
-1. 컨테이너 밖(SSH 터미널 2, `exit`로 나와서):
+## 9. 정리 (10분) — 반드시
+1. 로봇 창 3: `pkill -f "limo_race/lib"`, 로봇 창 1(드라이버): Ctrl+C
+2. 컨테이너 밖 로봇 창에서:
 ```bash
-bash ~/Documents/limo-roboracer/scripts/real/teardown.sh                  # 핫스팟 썼으면 --wifi 핫스팟이름
+bash ~/Documents/limo-roboracer/scripts/real/teardown.sh
+rm -rf ~/Documents/drv
 ```
-2. 드라이버 터미널 1: Ctrl+C. (LIMO1: 조교 컨테이너는 공지상 조교가 정리 — 우리가 만든 limo_humble은 `sudo docker rm -f limo_humble`)
-3. 로봇 끄기: `sudo shutdown now` (또는 전원 버튼 살살 길게), 불 꺼짐 확인, 번호 맞춰 반납.
+   - 오늘 로봇에 새로 저장한 Wi-Fi가 있으면 `sudo nmcli con delete 이름` (핫스팟 이름은 `nmcli con show`로 확인)
+3. `sudo shutdown now`, 불 꺼짐 확인, 번호 맞춰 반납.
 
 ---
 
 ## 문제 대처
 | 증상 | 원인·대처 |
 |---|---|
-| 키 입력·붙여넣기가 늦게 나옴, Ctrl+C 안 먹는 듯 | 네트워크 지연. 기다리기. 멈추면 엔터 → `~` `.` 로 SSH 끊고 재접속 |
-| ssh 연결 끊김 / IP 바뀜 | 로봇에서 `hostname -I`로 새 IP |
-| 컨테이너에서 토픽 안 보임 | ROS_LOCALHOST_ONLY 양쪽 1인지, 드라이버 켜져 있는지. `ros2 daemon stop` 후 다시 |
-| 로봇이 명령에 안 움직임 | 조종기 SWB 위, Ackermann 모드, `check_sensors`의 control_mode·motion_mode. Pro는 `/limo/ack_cmd`, LIMO1은 `/cmd_vel` |
-| 라이다 `Check Sum` 오류·`Device Failed` | 로봇 부하(큰 복사 등) 중단 → 드라이버 재시작 |
-| docker pull 매우 느림 | Ctrl+C → `setup.sh ... --tar USB파일` |
-| git clone이 아이디/비번을 물음 | 저장소가 public인지 확인(GitHub 저장소 Settings → Danger Zone). Ctrl+C 후 재시도 |
-| 측정 중 위험 | Ctrl+C = 정지 명령 10회 후 종료. 조종기 SWB 가운데 = 수동 |
+| "Invalid motion mode"가 계속 나옴 | 조교 launch가 범용 드라이버 → 3단계 `pro_driver.launch.py`. Ackermann 모드는 정상 |
+| 학교 Wi-Fi에서 로봇만 ping 안 됨 | 로봇 Wi-Fi 끊김(12-02) → 핫스팟 |
+| 붙여넣기·키 입력이 늦음 | 네트워크 지연. 멈추면 엔터 → `~` `.` 로 SSH 끊고 재접속 |
+| SSH 창을 닫았는데 차가 계속 감 | 컨테이너 안 프로그램은 살아 있음 → SWB 가운데 + `pkill -f "limo_race/lib"` |
+| docker pull이 멈춤(부하 0) | Ctrl+C 후 setup.sh 다시, 또 멈추면 `--tar USB` |
+| `Package 'limo_race' not found` | 코드 폴더에서 `source install/setup.bash`, 없으면 setup.sh 다시 |
+| READY 안 뜸 | localizer 점수(0.8↑) 확인, `tf2_echo odom base_link` 확인(드라이버 켜져 있는지) |
+| 차가 이상한 방향으로 감 / 손으로 옮김 | 정지 → 차를 출발 위치에 놓고 race.launch 다시(localizer 재초기화) |
+| 로봇이 명령에 안 움직임 | SWB 위인지, check_sensors의 control_mode·motion_mode |
+| `scp`가 0 %에서 멈춤 | 핫스팟 전송 느림 → USB 메모리 |
+| `scp`에 `unknown user 1000` | 컨테이너에서 친 것 → 노트북 터미널에서 |
